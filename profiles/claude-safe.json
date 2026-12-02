@@ -1,0 +1,28 @@
+{
+  "meta": {
+    "name": "claude-safe",
+    "version": "1.0.0",
+    "description": "Claude Code: project dir only, no AWS/SSH/secrets, no AWS env vars"
+  },
+  "extends": "nolabs-ai/claude",
+  "filesystem": {
+    "deny": [
+      "**/.env",
+      "**/.env.*",
+      "**/*.pem",
+      "**/*.key"
+    ]
+  },
+  "environment": {
+    "deny_vars": [
+      "AWS_*",
+      "*_TOKEN",
+      "*_SECRET*",
+      "*API_KEY*"
+    ],
+    "set_vars": {
+      "SBX_NONO_PROFILE": "claude-safe",
+      "SBX_NONO_AWS_MODE": "none"
+    }
+  }
+}
