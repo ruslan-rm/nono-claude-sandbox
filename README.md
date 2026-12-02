@@ -5,7 +5,7 @@ Run [Claude Code](https://claude.com/claude-code) inside a [nono](https://github
 ```
 cs        # Claude in the sandbox: current project only
 cs-aws    # + read-only AWS (agent sees placeholder keys only)
-cs-ops    # + kubectl: reads are free, writes/exec need your approval
+cs-ops    # + kubectl: reads are free, writes need your approval
 ```
 
 > Tested with nono 0.82.0, pack `nolabs-ai/claude` 0.1.5, macOS (Seatbelt), EKS. Linux needs changes (see [Limitations](#limitations)).
@@ -132,7 +132,8 @@ A service without a route fails with `invalid security token`: the request goes 
 | `secrets` (any verb) | **denied** | **denied** |
 | `apply`, `create`, `patch`, `delete`, `scale`, `rollout restart` | **dialog** | denied |
 | same with `--dry-run=server` | allowed (nothing is persisted) | denied |
-| `exec`, `attach`, `port-forward`, `proxy` | **dialog** (not verified end-to-end yet) | denied |
+| `exec`, `attach`, `port-forward`, `cp` | **not possible**: nono doesn't pass the WebSocket/SPDY upgrade (see below) | denied |
+| API `proxy` subresource | **dialog** | denied |
 | `helm list` (reads release secrets) | doesn't work | doesn't work |
 
 How the kubeconfig trick works: `client-go` refuses to send bearer tokens over plain `http://`, so the sandbox kubeconfig points at the **real** `https://` API server. `HTTPS_PROXY` sends traffic to nono, which intercepts TLS; the kubeconfig trusts nono's intercept CA (copied in at launch) and reads a phantom token from a `tokenFile`. nono swaps the phantom for a real EKS token generated on the host (`cmd://` credential capture, cached 10 minutes).
@@ -200,7 +201,7 @@ kubectl delete pod x                   # dialog
 - **The keychain is open** (the pack needs it for Claude's own OAuth token). Other items are protected by keychain ACLs, so don't click "Always Allow" during an agent session.
 - **The SSO role's permissions are the real ceiling.** The proxy policy is a filter on top. If the role is `AdministratorAccess`, a bug in the policy (or your click on "Allow") runs with admin rights. Use a read-only permission set for agent work where you can.
 - **Secrets in the project** other than `.env`, `*.pem`, `*.key` (e.g. `terraform.tfvars`) are visible; add them to `filesystem.deny`.
-- **`exec` / `port-forward` through the proxy after approval** (WebSocket/SPDY upgrade) has not been verified end-to-end.
+- **No `kubectl exec` / `attach` / `port-forward` / `cp` from the sandbox** (verified with kubectl 1.35, nono 0.82). kubectl first tries a WebSocket upgrade, which nono rejects on `custom_credentials` routes (`no matching WebSocket upgrade rule`; WebSocket `upgrades` exist only for `credential_providers` routes), then falls back to SPDY (`POST` + `Upgrade`), which nono rejects outright (`upgrade requires GET over HTTP/1.1`). It fails closed, before the policy and without a dialog. Run these yourself in a normal terminal; the hook tells the agent to hand you the command.
 - **S3 presigned URLs** don't work (the proxy signs only requests with an `Authorization` header).
 - **One AWS account per session** for `aws ...` commands (see above).
 - **Linux**: Landlock can't deny inside an allowed directory, so the `deny` lists behave differently; the wrappers also use macOS-only bits (`osascript`, `afplay`).

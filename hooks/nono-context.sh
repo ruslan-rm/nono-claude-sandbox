@@ -52,7 +52,7 @@ Always denied: AssumeRole*, GetSessionToken, GetSecretValue, GetParameter*, Decr
   esac
   if [ -n "$SBX_NONO_KUBE_CONTEXTS" ]; then
     if [ "${SBX_NONO_KUBE_WRITE:-deny}" = approve ]; then
-      kube_write="Writes (create/apply/patch/delete/scale/rollout...), exec, attach, port-forward are ALLOWED ONLY AFTER HUMAN APPROVAL: the nono proxy shows the user a macOS dialog for each such request (or 'Allow 10 min' per namespace+resource). Before a cluster-changing command, briefly tell the user a dialog will appear and what exactly they are approving; no bulk changes in one go. Server-side dry-run (kubectl ... --dry-run=server, i.e. ?dryRun=All) passes WITHOUT a dialog: validate a change with dry-run first, then apply it for real. Denied or timed-out dialog -> 'Error from server (Forbidden): unknown (...)': that is a human decision, do not retry the same change unless asked."
+      kube_write="Writes (create/apply/patch/delete/scale/rollout...) are ALLOWED ONLY AFTER HUMAN APPROVAL: the nono proxy shows the user a macOS dialog for each such request (or 'Allow 10 min' per namespace+resource). Before a cluster-changing command, briefly tell the user a dialog will appear and what exactly they are approving; no bulk changes in one go. Server-side dry-run (kubectl ... --dry-run=server, i.e. ?dryRun=All) passes WITHOUT a dialog: validate a change with dry-run first, then apply it for real. Denied or timed-out dialog -> 'Error from server (Forbidden): unknown (...)': that is a human decision, do not retry the same change unless asked. exec / attach / port-forward / kubectl cp do NOT work from the sandbox (nono does not pass WebSocket upgrades on these routes): do not try, give the user the command to run in a normal terminal."
     else
       kube_write="Denied by the proxy: every change (create/apply/patch/delete/scale...), exec, attach, port-forward, proxy."
     fi
@@ -81,7 +81,9 @@ if printf '%s' "$CMD" | grep -qE '(^|[^a-z_-])(kubectl|helm|k9s)[[:space:]]'; th
   kreason=""
   if [ -z "$SBX_NONO_KUBE_CONTEXTS" ] && printf '%s' "$OUT" | grep -qiE 'kube/config|Operation not permitted|connection refused|localhost:8080'; then
     kreason="Kubernetes is intentionally disabled in profile '$PROFILE' (~/.kube closed). The user should launch cs-ops (optionally NONO_KUBE_CONTEXTS=...)."
-  elif printf '%s' "$OUT" | grep -qE 'Forbidden\): unknown \(|error upgrading connection|"error":"Forbidden"'; then
+  elif printf '%s' "$OUT" | grep -qE 'error upgrading connection|unable to upgrade streaming request'; then
+    kreason="exec / attach / port-forward / cp cannot work from the sandbox: nono 0.82 does not pass WebSocket/SPDY upgrades on custom_credentials routes (nono logs: 'no matching WebSocket upgrade rule' / 'upgrade requires GET over HTTP/1.1'). No approval dialog is shown and retrying will not help. The user runs such commands in a normal terminal; give them the exact command."
+  elif printf '%s' "$OUT" | grep -qE 'Forbidden\): unknown \(|"error":"Forbidden"'; then
     if [ "${SBX_NONO_KUBE_WRITE:-deny}" = approve ]; then kreason="nono's proxy refused the Kubernetes request: either it is secrets (always denied) or the user denied / did not answer the approval dialog for a write or exec. This is NOT cluster RBAC. Do not retry unless the user explicitly asks."; else kreason="nono's proxy blocked the Kubernetes request (read-only: GET allowed; secrets, exec, attach, port-forward, proxy and all changes are denied). This is NOT cluster RBAC."; fi
   elif printf '%s' "$OUT" | grep -qE 'context .* (does not exist|not found)|no context exists'; then
     kreason="This kube context is not in the sandbox kubeconfig. Available: $SBX_NONO_KUBE_CONTEXTS. The user adds others with: NONO_KUBE_CONTEXTS=a,b cs-ops --continue."
